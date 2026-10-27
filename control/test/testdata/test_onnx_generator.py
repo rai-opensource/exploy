@@ -67,7 +67,14 @@ OUTPUT_NAMES = [
     "output.se2_velocity.vel",
     "actions",
     "memory.output.joint_targets.robot1.pos.out",
+    "ctx.step_mode",
 ]
+
+# Decimation of the full policy, mirrored by the `ctx.step_mode` output.
+DECIMATION = 2
+# Values of the `ctx.step_mode` output, see StepMode in context.hpp.
+STEP_MODE_POLICY = 1
+STEP_MODE_PROCESS_ACTIONS = 2
 
 
 # ========== Model Definition ==========
@@ -129,6 +136,11 @@ class FullTestModel(torch.nn.Module):
         se2_base_velocity_target = processed[6]  # cmd_se2_vel
         actions = concatenated[:, 6:8]
         joint_targets_mem = concatenated[:, 8:10]
+        step_mode = torch.where(
+            step_count % DECIMATION == 0,
+            torch.tensor(STEP_MODE_POLICY, dtype=torch.int32),
+            torch.tensor(STEP_MODE_PROCESS_ACTIONS, dtype=torch.int32),
+        )
 
         return (
             joint_pos_targets,
@@ -137,6 +149,7 @@ class FullTestModel(torch.nn.Module):
             se2_base_velocity_target,
             actions,
             joint_targets_mem,
+            step_mode,
         )
 
 

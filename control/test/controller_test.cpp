@@ -408,6 +408,14 @@ class OnnxControllerTest : public ::testing::Test {
         .WillRepeatedly(Return(std::make_optional(0.0f)));
   }
 
+  void ExpectRegisterDataSources() {
+    EXPECT_CALL(data_collection_mock_,
+                registerDataSource(_, ::testing::A<std::span<const float>>()))
+        .WillRepeatedly(Return(true));
+    EXPECT_CALL(data_collection_mock_, registerDataSource(_, ::testing::A<const double&>()))
+        .WillRepeatedly(Return(true));
+  }
+
   void ExpectReadCustom() {
     EXPECT_CALL(custom_mock_, extensibleCommand("extensible_data"))
         .WillOnce(Return(std::make_optional(kExtensibleData)));
@@ -429,7 +437,7 @@ TEST_F(OnnxControllerTest, InitWithoutLoad) {
   NiceMock<MockDataCollectionInterface> nice_data_collection_mock;
   OnnxRLController oc(strict_state_mock, strict_command_mock, nice_data_collection_mock);
 
-  EXPECT_FALSE(oc.init(false));
+  EXPECT_FALSE(oc.init(DataCollectionMode::DISABLED));
 }
 
 TEST_F(OnnxControllerTest, Update) {
@@ -442,7 +450,7 @@ TEST_F(OnnxControllerTest, Update) {
 
   // Initialize
   ASSERT_TRUE(oc_.create(model_path));
-  ASSERT_TRUE(oc_.init(false));
+  ASSERT_TRUE(oc_.init(DataCollectionMode::DISABLED));
   EXPECT_EQ(oc_.context().updateRate(), 10);
 
   ExpectReadJointState();
@@ -452,8 +460,68 @@ TEST_F(OnnxControllerTest, Update) {
 
   ExpectSetOutput();
 
+  EXPECT_CALL(data_collection_mock_, collectData(_)).Times(0);
+
   const uint64_t t0_us = 0;
   ASSERT_TRUE(oc_.update(t0_us));
+}
+
+TEST_F(OnnxControllerTest, DataCollectionOnAllSteps) {
+  ExpectInitBase();
+  ExpectInitOutput();
+  ExpectInitSensors();
+  ExpectInitCommands();
+  ExpectInitBody();
+  ExpectInitCustom();
+
+  ExpectRegisterDataSources();
+
+  ASSERT_TRUE(oc_.create(model_path));
+  ASSERT_TRUE(oc_.init(DataCollectionMode::ALL_STEPS));
+
+  ExpectReadJointState();
+  ExpectReadState();
+  ExpectReadCommands();
+  EXPECT_CALL(custom_mock_, extensibleCommand("extensible_data"))
+      .WillRepeatedly(Return(std::make_optional(kExtensibleData)));
+  ExpectSetOutput();
+
+  EXPECT_CALL(data_collection_mock_, collectData(_)).Times(4).WillRepeatedly(Return(true));
+
+  // Update rate is 10 Hz, so every update below evaluates the model.
+  for (uint64_t time_us : {0, 100'000, 200'000, 300'000}) {
+    ASSERT_TRUE(oc_.update(time_us));
+  }
+}
+
+TEST_F(OnnxControllerTest, DataCollectionOnPolicyStepsOnly) {
+  ExpectInitBase();
+  ExpectInitOutput();
+  ExpectInitSensors();
+  ExpectInitCommands();
+  ExpectInitBody();
+  ExpectInitCustom();
+  ExpectRegisterDataSources();
+
+  ASSERT_TRUE(oc_.create(model_path));
+  ASSERT_TRUE(oc_.init(DataCollectionMode::POLICY_STEPS));
+
+  ExpectReadJointState();
+  ExpectReadState();
+  ExpectReadCommands();
+  EXPECT_CALL(custom_mock_, extensibleCommand("extensible_data"))
+      .WillRepeatedly(Return(std::make_optional(kExtensibleData)));
+  ExpectSetOutput();
+
+  // The test model sets ctx.step_mode to POLICY for step_count % 2 == 0. The step count is
+  // incremented before each evaluation (1, 2, 3, 4), so the policy step is the second and fourth
+  // update.
+  EXPECT_CALL(data_collection_mock_, collectData(100'000)).WillOnce(Return(true));
+  EXPECT_CALL(data_collection_mock_, collectData(300'000)).WillOnce(Return(true));
+
+  for (uint64_t time_us : {0, 100'000, 200'000, 300'000}) {
+    ASSERT_TRUE(oc_.update(time_us));
+  }
 }
 
 TEST_F(OnnxControllerTest, ReadJointFailure) {
@@ -465,7 +533,7 @@ TEST_F(OnnxControllerTest, ReadJointFailure) {
   ExpectInitCustom();
 
   ASSERT_TRUE(oc_.create(model_path));
-  ASSERT_TRUE(oc_.init(false));
+  ASSERT_TRUE(oc_.init(DataCollectionMode::DISABLED));
 
   EXPECT_CALL(state_mock_, jointPosition(JointIs<JointPositionInfo>("robot1", "j1")))
       .WillRepeatedly(Return(std::nullopt));
@@ -497,7 +565,7 @@ TEST_F(OnnxControllerTest, WriteJointFailure) {
   ExpectInitCustom();
 
   ASSERT_TRUE(oc_.create(model_path));
-  ASSERT_TRUE(oc_.init(false));
+  ASSERT_TRUE(oc_.init(DataCollectionMode::DISABLED));
 
   ExpectReadJointState();
   ExpectReadState();

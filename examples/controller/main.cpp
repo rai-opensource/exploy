@@ -167,7 +167,7 @@ int main(int argc, char** argv) {
   const double update_rate_hz = static_cast<double>(model_rate);
 
   // Initialize the controller (calls init() on all components).
-  if (!controller.init(/*enable_data_collection=*/false)) {
+  if (!controller.init(exploy::control::DataCollectionMode::DISABLED)) {
     std::cerr << "[main] Controller initialisation failed.\n";
     return 1;
   }

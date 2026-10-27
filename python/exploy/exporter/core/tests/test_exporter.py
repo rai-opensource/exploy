@@ -125,3 +125,48 @@ class TestFindDanglingInputs:
 
         assert find_dangling_inputs(model, ["a", "b"]) == []
         assert find_dangling_inputs(model, []) == []
+
+
+class TestConstructDecimationWrapper:
+    @staticmethod
+    def _make_model(op_type: str):
+        """Build a minimal ONNX model computing ``y = op_type(x)``."""
+        import onnx
+
+        x = onnx.helper.make_tensor_value_info("x", onnx.TensorProto.FLOAT, [1])
+        y = onnx.helper.make_tensor_value_info("y", onnx.TensorProto.FLOAT, [1])
+        node = onnx.helper.make_node(op_type, ["x"], ["y"])
+        return onnx.helper.make_model(onnx.helper.make_graph([node], "branch", [x], [y]))
+
+    def test_step_mode_output_states_executed_branch(self):
+        import numpy as np
+        import onnxruntime as ort
+
+        from exploy.exporter.core.utils.onnx import (
+            STEP_MODE_NAME,
+            StepMode,
+            construct_decimation_wrapper,
+        )
+
+        model = construct_decimation_wrapper(
+            model_a=self._make_model("Identity"),
+            model_b=self._make_model("Neg"),
+            name_a="default",
+            name_b="process_actions",
+            decimation=2,
+            opset_version=17,
+            ir_version=8,
+        )
+        session = ort.InferenceSession(model.SerializeToString())
+
+        for step_count in range(4):
+            y, step_mode = session.run(
+                ["y", STEP_MODE_NAME],
+                {
+                    "ctx.step_count": np.array(step_count, dtype=np.int32),
+                    "x": np.ones(1, np.float32),
+                },
+            )
+            is_policy_step = step_count % 2 == 0
+            assert step_mode == (StepMode.POLICY if is_policy_step else StepMode.PROCESS_ACTIONS)
+            assert y[0] == (1.0 if is_policy_step else -1.0)

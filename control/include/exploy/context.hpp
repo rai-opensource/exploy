@@ -1,8 +1,10 @@
 // Copyright (c) 2026 Robotics and AI Institute LLC dba RAI Institute. All rights reserved.
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -11,6 +13,31 @@
 #include "exploy/onnx_runtime.hpp"
 
 namespace exploy::control {
+
+/** @brief Name of the raw policy actions output. Not matched to any component. */
+inline constexpr std::string_view kActionsName = "actions";
+
+/** @brief Name of the policy observations output. Not matched to any component. */
+inline constexpr std::string_view kObsName = "obs";
+
+/**
+ * @brief Name of the int32 model output stating which branch of the model was executed.
+ *
+ * Written by the exporter's decimation wrapper and consumed by the controller itself, so it is not
+ * matched to any component. Its values are given by StepMode.
+ */
+inline constexpr std::string_view kStepModeName = "ctx.step_mode";
+
+/**
+ * @brief Branch executed by the model in a step.
+ *
+ * Keep aligned with `StepMode` in python/exploy/exporter/core/utils/onnx.py.
+ */
+enum class StepMode : int32_t {
+  UNDEFINED = 0,        ///< No step mode set.
+  POLICY = 1,           ///< The full policy ran.
+  PROCESS_ACTIONS = 2,  ///< Only action processing ran.
+};
 
 /**
  * @brief Manages the context for ONNX model input/output components.

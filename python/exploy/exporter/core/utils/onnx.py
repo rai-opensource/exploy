@@ -1,8 +1,20 @@
 # Copyright (c) 2026 Robotics and AI Institute LLC dba RAI Institute. All rights reserved.
 
 from collections.abc import Sequence
+from enum import IntEnum
 
 import onnx
+
+# Name of the int32 output that states which branch of the model was executed (see StepMode).
+STEP_MODE_NAME = "ctx.step_mode"
+
+
+class StepMode(IntEnum):
+    """Branch executed by the model in a step. Keep aligned with ``StepMode`` in context.hpp."""
+
+    UNDEFINED = 0
+    POLICY = 1
+    PROCESS_ACTIONS = 2
 
 
 def find_dangling_inputs(
@@ -53,6 +65,8 @@ def construct_decimation_wrapper(
 ) -> onnx.ModelProto:
     """
     Wraps two ONNX models with decimation logic. Executes model_a if (step_count % decimation == 0), otherwise model_b.
+    The executed branch is exposed as the int32 output ``ctx.step_mode`` (see ``StepMode``):
+    ``POLICY`` when model_a was executed, ``PROCESS_ACTIONS`` otherwise.
     Args:
         model_a: ONNX submodel for decimation event.
         model_b: ONNX submodel for other steps.
@@ -73,6 +87,9 @@ def construct_decimation_wrapper(
     outputs = list(
         {o.name: _copy_value_info(o) for m in [model_a, model_b] for o in m.graph.output}.values()
     )
+    step_mode_output = onnx.helper.make_tensor_value_info(
+        STEP_MODE_NAME, onnx.TensorProto.INT32, []
+    )
 
     decimation_const = onnx.helper.make_tensor(
         "decimation", onnx.TensorProto.INT32, (), [decimation]
@@ -80,6 +97,15 @@ def construct_decimation_wrapper(
     zero_const = onnx.helper.make_tensor("zero", onnx.TensorProto.INT32, (), [0])
     mod_node = onnx.helper.make_node("Mod", ["ctx.step_count", "decimation"], ["is_event"])
     eq_node = onnx.helper.make_node("Equal", ["is_event", "zero"], ["cond"])
+    policy_mode_const = onnx.helper.make_tensor(
+        "step_mode_policy", onnx.TensorProto.INT32, (), [StepMode.POLICY]
+    )
+    process_actions_mode_const = onnx.helper.make_tensor(
+        "step_mode_process_actions", onnx.TensorProto.INT32, (), [StepMode.PROCESS_ACTIONS]
+    )
+    step_mode_node = onnx.helper.make_node(
+        "Where", ["cond", "step_mode_policy", "step_mode_process_actions"], [STEP_MODE_NAME]
+    )
 
     model_a.graph.name = name_a
     model_b.graph.name = name_b
@@ -98,11 +124,11 @@ def construct_decimation_wrapper(
     )
 
     parent_graph = onnx.helper.make_graph(
-        nodes=[mod_node, eq_node, if_node],
+        nodes=[mod_node, eq_node, step_mode_node, if_node],
         name="decimation_wrapper",
         inputs=[time_input] + inputs,
-        outputs=outputs,
-        initializer=[decimation_const, zero_const],
+        outputs=outputs + [step_mode_output],
+        initializer=[decimation_const, zero_const, policy_mode_const, process_actions_mode_const],
     )
 
     model = onnx.helper.make_model(

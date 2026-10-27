@@ -25,6 +25,11 @@ std::optional<int> parseUpdateRate(OnnxRuntime& onnx_model) {
   return static_cast<int>(std::stod(maybe_update_rate.value()));
 }
 
+// Outputs that are not matched to any component.
+bool isUnmatchedOutput(const std::string& output_name) {
+  return output_name == kActionsName || output_name == kObsName || output_name == kStepModeName;
+}
+
 // Parse the `base_names` metadata into a map of {robot_name: base_name} for use in matchers.
 std::unordered_map<std::string, std::string> parseBaseNames(const OnnxRuntime& onnx_model) {
   std::unordered_map<std::string, std::string> base_names;
@@ -103,7 +108,7 @@ void OnnxContext::runAllMatchers(OnnxRuntime& onnx_model) {
 
   for (const auto& input_name : onnx_model.inputNames()) run_matchers(input_name);
   for (const auto& output_name : onnx_model.outputNames()) {
-    if (output_name == "actions" || output_name == "obs") continue;
+    if (isUnmatchedOutput(output_name)) continue;
     run_matchers(output_name);
   }
 
@@ -166,7 +171,7 @@ bool OnnxContext::validateTensorOwnership(OnnxRuntime& onnx_model, bool strict) 
     if (!check_tensor_owner(input_name, "input")) return false;
   }
   for (const auto& output_name : onnx_model.outputNames()) {
-    if (output_name == "actions" || output_name == "obs") continue;
+    if (isUnmatchedOutput(output_name)) continue;
     if (!check_tensor_owner(output_name, "output")) return false;
   }
 

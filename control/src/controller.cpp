@@ -55,7 +55,7 @@ bool OnnxRLController::create(const std::string& onnx_model_path, bool register_
   return true;
 }
 
-bool OnnxRLController::init(bool enable_data_collection, const WorkerOptions& options) {
+bool OnnxRLController::init(DataCollectionMode data_collection_mode, const WorkerOptions& options) {
   if (!onnx_model_.isInitialized()) {
     LOG_STREAM(ERROR, "ONNX model is not initialized.");
     return false;
@@ -90,6 +90,20 @@ bool OnnxRLController::init(bool enable_data_collection, const WorkerOptions& op
   } else {
     worker_ = std::make_unique<SyncWorker>(rate);
   }
+  data_collection_mode_ = data_collection_mode;
+  if (data_collection_mode_ == DataCollectionMode::POLICY_STEPS) {
+    const auto maybe_step_mode = onnx_model_.outputBuffer<int32_t>(std::string(kStepModeName));
+    if (maybe_step_mode.has_value() && maybe_step_mode->size() == 1) {
+      step_mode_ = maybe_step_mode.value();
+    } else {
+      LOG_STREAM(WARN, "Model has no single-element '"
+                           << kStepModeName
+                           << "' output, collecting data on all steps instead. "
+                              "Re-export the model to collect on policy steps only.");
+      data_collection_mode_ = DataCollectionMode::ALL_STEPS;
+    }
+  }
+
   auto success = worker_->setCallbacks(
       [this]() {
         return readInputs();
@@ -109,7 +123,7 @@ bool OnnxRLController::init(bool enable_data_collection, const WorkerOptions& op
     return false;
   }
 
-  if (enable_data_collection) {
+  if (data_collection_mode_ != DataCollectionMode::DISABLED) {
     for (const auto& name : onnx_model_.inputNames()) {
       auto maybe_buffer = onnx_model_.inputBuffer<float>(name);
       if (!maybe_buffer.has_value()) continue;
@@ -166,10 +180,22 @@ bool OnnxRLController::runObservers(uint64_t time_us) {
   for (const auto& observer : context_.getObservers()) {
     observer->observe(onnx_model_);
   }
-  if (!data_collection_.collectData(time_us)) {
+  if (shouldCollectData() && !data_collection_.collectData(time_us)) {
     LOG(WARN, "Data collection failed.");
   }
   return true;
+}
+
+bool OnnxRLController::shouldCollectData() const {
+  switch (data_collection_mode_) {
+    case DataCollectionMode::DISABLED:
+      return false;
+    case DataCollectionMode::ALL_STEPS:
+      return true;
+    case DataCollectionMode::POLICY_STEPS:
+      return static_cast<StepMode>(step_mode_[0]) == StepMode::POLICY;
+  }
+  return false;
 }
 
 bool OnnxRLController::update(uint64_t time_us) {

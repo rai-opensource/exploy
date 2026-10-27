@@ -9,7 +9,9 @@
 #include "exploy/state_interface.hpp"
 #include "exploy/worker.hpp"
 
+#include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 
 namespace exploy::control {
@@ -24,6 +26,20 @@ namespace exploy::control {
 enum class WorkerMode {
   SYNC,   ///< Run inference synchronously on the calling thread.
   ASYNC,  ///< Run inference on a background thread (see AsyncWorker).
+};
+
+/**
+ * @brief Selects whether and on which updates data is collected.
+ *
+ * Exported models wrap the policy in an ONNX `If` node: the full policy runs when
+ * `step_count % decimation == 0`, all other updates only run action processing. The model states
+ * the executed branch in its `ctx.step_mode` output.
+ */
+enum class DataCollectionMode {
+  DISABLED = 0,      ///< Do not collect data.
+  ALL_STEPS = 1,     ///< Collect data on every model evaluation.
+  POLICY_STEPS = 2,  ///< Collect data only when the full policy runs. Falls back to ALL_STEPS
+                     ///< with a warning if the model has no `ctx.step_mode` output.
 };
 
 /** @brief Worker mode and optional asynchronous thread scheduling. */
@@ -74,11 +90,11 @@ class OnnxRLController {
   /**
    * @brief Initialize the controller.
    *
-   * @param enable_data_collection Whether to enable data collection.
+   * @param data_collection_mode Whether and on which model evaluations data is collected.
    * @param options Worker mode and asynchronous thread scheduling options.
    * @return True if initialization succeeds, false otherwise.
    */
-  bool init(bool enable_data_collection, const WorkerOptions& options = {});
+  bool init(DataCollectionMode data_collection_mode, const WorkerOptions& options = {});
 
   /**
    * @brief Reset the controller.
@@ -102,6 +118,7 @@ class OnnxRLController {
   bool readInputs();
   bool writeOutputs();
   bool runObservers(uint64_t time_us);
+  bool shouldCollectData() const;
 
   OnnxContext context_{};
   OnnxRuntime onnx_model_{};
@@ -116,6 +133,11 @@ class OnnxRLController {
   // is set under the worker's mutex. Read on the main thread only after observing
   // work_finished_ under that same mutex — no atomic needed.
   double inference_duration_s_{};
+
+  DataCollectionMode data_collection_mode_{DataCollectionMode::DISABLED};
+  // Read in the write_fn, which always runs before the next inference, so the buffer still holds
+  // the value of the cycle being written.
+  std::span<const int32_t> step_mode_{};
 
   // Set on the main thread in update() before invoking the worker, so the write_fn
   // (which runs the observers) can forward the current timestamp to data collection.

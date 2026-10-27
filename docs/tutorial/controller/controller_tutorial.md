@@ -29,7 +29,7 @@ By the end of this tutorial you will know how to:
 1. Reads observations from `RobotStateInterface` and `CommandInterface`.
 2. Runs the ONNX policy.
 3. Writes joint targets back through `RobotStateInterface`.
-4. Calls `DataCollectionInterface::collectData()`.
+4. Calls `DataCollectionInterface::collectData()`, depending on the `DataCollectionMode`.
 
 All three interfaces are pure-virtual, so you wire in your own implementations at
 construction time. The controller never depends on any particular middleware.
@@ -270,9 +270,11 @@ if (!controller.create("/path/to/policy.onnx")) {
 }
 
 // 5. Initialise all components (calls init*() on state/command/data interfaces).
-//    Pass true to enable data collection during the run.
+//    The first argument selects data collection: DISABLED, ALL_STEPS (every model
+//    evaluation) or POLICY_STEPS (only when the full policy runs, not on steps that
+//    only process actions).
 //    The second argument selects the execution strategy (default: WorkerMode::SYNC).
-if (!controller.init(/*enable_data_collection=*/true)) {
+if (!controller.init(exploy::control::DataCollectionMode::ALL_STEPS)) {
     std::cerr << "Controller initialisation failed\n";
     return 1;
 }
@@ -380,7 +382,7 @@ next call once work has finished.
 
 ```cpp
 // Run inference on CPUs 2 and 3 using real-time FIFO scheduling:
-if (!controller.init(/*enable_data_collection=*/true, {
+if (!controller.init(DataCollectionMode::ALL_STEPS, {
         .mode = WorkerMode::ASYNC,
         .scheduling = {
             .cpu_affinity = {2, 3},
@@ -790,7 +792,7 @@ exploy::control::OnnxRLController controller(state, command, data_collection);
 controller.context().registerMatcher(std::make_unique<PlannerMatcher>(planner));
 
 controller.create("/path/to/policy.onnx");
-controller.init(/*enable_data_collection=*/false);
+controller.init(exploy::control::DataCollectionMode::DISABLED);
 ```
 
 After this, every tensor matching `custom.planner.<name>` is claimed by your
