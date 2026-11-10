@@ -36,9 +36,20 @@ jobs:
         run: pixi run test-python-core --capture=no
 
   test-controller:
-    name: Test Controller Environment
+    # The name comes from the matrix so that GitHub does not append the matrix values to it: the default entry must keep
+    # the name "Test Controller Environment", which is a required status check.
+    name: ${{ matrix.name }}
     runs-on: ubuntu-22.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each preset is a CMake preset in control/CMakePresets.json.
+        include:
+          - name: Test Controller Environment
+            preset: default
+          - name: Test Controller Environment (ASan + UBSan)
+            preset: asan
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -47,10 +58,10 @@ jobs:
         uses: ./.github/actions/setup-pixi
 
       - name: Build Controller
-        run: pixi run build-cpp
+        run: pixi run build-cpp ${{ matrix.preset }}
 
       - name: Run Controller Tests
-        run: pixi run test-cpp
+        run: pixi run test-cpp ${{ matrix.preset }}
 
   pre-commit:
     name: Pre-commit Hooks

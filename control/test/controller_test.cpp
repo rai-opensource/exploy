@@ -10,7 +10,9 @@
 
 #include <Eigen/Core>
 #include <Eigen/Geometry>
+#include <array>
 #include <regex>
+#include <span>
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -54,13 +56,19 @@ MATCHER_P(HasRanges, expected_ranges, "") {
 
 const std::string model_path = (std::filesystem::path(TEST_DATA_DIR) / "test_export.onnx").string();
 
+// HeightScan and MultiChannelImage hold non-owning spans, so the test data must outlive them.
+constexpr std::array<float, 8> kZeros{};
+
+std::span<const float> zeros(int size) {
+  return std::span<const float>(kZeros).first(static_cast<std::size_t>(size));
+}
+
 std::unique_ptr<HeightScan> createTestHeightScan(int size) {
-  const std::vector<double> data(size, 0.0);
   auto scan = std::make_unique<HeightScan>();
-  scan->float_layers["height"] = std::vector<float>(data.begin(), data.end());
-  scan->float_layers["r"] = std::vector<float>(data.begin(), data.end());
-  scan->float_layers["g"] = std::vector<float>(data.begin(), data.end());
-  scan->float_layers["b"] = std::vector<float>(data.begin(), data.end());
+  scan->float_layers["height"] = zeros(size);
+  scan->float_layers["r"] = zeros(size);
+  scan->float_layers["g"] = zeros(size);
+  scan->float_layers["b"] = zeros(size);
   return scan;
 };
 
@@ -68,17 +76,15 @@ auto kHeightScanData = createTestHeightScan(4);
 auto kTrailScanData = createTestHeightScan(8);
 
 std::unique_ptr<MultiChannelImage> createTestSphericalImage(int size) {
-  std::vector<float> data(size, 0.0f);
   auto image = std::make_unique<MultiChannelImage>();
-  image->float_channels["range"] = std::vector<float>(data.begin(), data.end());
-  image->float_channels["risk"] = std::vector<float>(data.begin(), data.end());
+  image->float_channels["range"] = zeros(size);
+  image->float_channels["risk"] = zeros(size);
   return image;
 }
 
 std::unique_ptr<MultiChannelImage> createTestPinholeImage(int size) {
-  std::vector<float> data(size, 0.0f);
   auto image = std::make_unique<MultiChannelImage>();
-  image->float_channels["depth"] = std::vector<float>(data.begin(), data.end());
+  image->float_channels["depth"] = zeros(size);
   return image;
 }
 

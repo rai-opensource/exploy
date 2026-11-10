@@ -60,7 +60,7 @@ Exploy's documentation is available at [rai-opensource.github.io/exploy][docs].
 To get started with the core concepts, refer to our step-by-step guides:
 
 - [**Exporter**][tutorial_exporter]:
-  Learn to export an RL environment and policy to a self-contained ONNX file using  `exploy.exporter.core`.
+  Learn to export an RL environment and policy to a self-contained ONNX file using `exploy.exporter.core`.
 - [**Controller**][tutorial_controller]:
   Learn to deploy a trained policy on a robot using the C++ controller with ONNX Runtime integration.
 
@@ -247,6 +247,25 @@ or install the pre-commit hooks to run automatically on every commit:
 
 ```bash
 pixi run -e ci pre-commit install
+```
+
+#### 6. Sanitizers
+
+The C++ tests can be built and run with sanitizers by passing a CMake preset (see `control/CMakePresets.json`):
+
+```bash
+pixi run -e cpp test-cpp asan  # AddressSanitizer + UndefinedBehaviorSanitizer
+pixi run -e cpp test-cpp tsan  # ThreadSanitizer
+```
+
+Each preset builds into its own directory, `build/control-<preset>`.
+
+On recent Linux kernels, ThreadSanitizer may abort with `FATAL: ThreadSanitizer: unexpected memory mapping`.
+This happens when the kernel's mmap ASLR entropy (`vm.mmap_rnd_bits`) is higher than the GCC TSan runtime supports.
+You can disable ASLR for a single run using the `setarch ... -R` prefix below.
+
+```bash
+setarch "$(uname -m)" -R pixi run -e cpp test-cpp tsan
 ```
 
 ### Alternative method

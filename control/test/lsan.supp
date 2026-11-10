@@ -1,0 +1,6 @@
+# Copyright (c) 2026 Robotics and AI Institute LLC dba RAI Institute. All rights reserved.
+
+# LeakSanitizer suppressions, used by the `asan` test preset in control/CMakePresets.json.
+
+# ONNX Runtime's bundled cpuinfo allocates its CPU topology once on init and never frees it.
+leak:cpuinfo_x86_linux_init

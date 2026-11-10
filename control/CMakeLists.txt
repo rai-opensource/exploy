@@ -25,6 +25,13 @@ endif()
 # Treat warnings as errors.
 add_compile_options(-Werror -Wpedantic -Wunused-variable -Wunused-parameter -Wreorder)
 
+# Optional sanitizers, e.g. -DEXPLOY_SANITIZE=address,undefined or -DEXPLOY_SANITIZE=thread.
+set(EXPLOY_SANITIZE "" CACHE STRING "Comma-separated list of sanitizers to enable")
+if(EXPLOY_SANITIZE)
+    add_compile_options(-fsanitize=${EXPLOY_SANITIZE} -fno-omit-frame-pointer -fno-sanitize-recover=all -g)
+    add_link_options(-fsanitize=${EXPLOY_SANITIZE})
+endif()
+
 # Find dependencies.
 find_package(Eigen3 REQUIRED)
 find_package(nlohmann_json REQUIRED)
@@ -160,11 +167,16 @@ if(BUILD_TESTING)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
   set(GEN_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/test/testdata/test_onnx_generator.py")
-  set(GEN_OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/test/testdata/test.onnx")
+  set(TEST_DATA_DIR "${CMAKE_CURRENT_BINARY_DIR}/testdata")
+  set(GEN_OUTPUTS
+      "${TEST_DATA_DIR}/test_export.onnx"
+      "${TEST_DATA_DIR}/test_simple.onnx"
+  )
 
   add_custom_command(
-      OUTPUT "${GEN_OUTPUT}"
-      COMMAND ${CMAKE_COMMAND} -E env PYTHONWARNINGS="ignore" ${Python3_EXECUTABLE} "${GEN_SCRIPT}" "${GEN_OUTPUT}"
+      OUTPUT ${GEN_OUTPUTS}
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${TEST_DATA_DIR}"
+      COMMAND ${CMAKE_COMMAND} -E env PYTHONWARNINGS="ignore" ${Python3_EXECUTABLE} "${GEN_SCRIPT}" "${TEST_DATA_DIR}"
       DEPENDS "${GEN_SCRIPT}"
       COMMENT "Generating test ONNX model..."
   )
@@ -177,10 +189,10 @@ if(BUILD_TESTING)
       test/metadata_test.cpp
       test/onnx_runtime_test.cpp
       test/worker_test.cpp
-      "${GEN_OUTPUT}"
+      ${GEN_OUTPUTS}
   )
   target_compile_definitions(${PROJECT_NAME}_test PRIVATE
-      TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/testdata"
+      TEST_DATA_DIR="${TEST_DATA_DIR}"
   )
   target_link_libraries(${PROJECT_NAME}_test PRIVATE
       exploy::exploy
