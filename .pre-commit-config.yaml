@@ -3,6 +3,9 @@
 default_stages: [pre-commit]
 default_install_hook_types: [pre-commit]
 
+default_language_version:
+  node: 22.12.0
+
 fail_fast: false
 
 repos:
