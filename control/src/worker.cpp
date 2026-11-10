@@ -145,6 +145,9 @@ bool AsyncWorker::update(uint64_t time_us) {
       static_cast<long>(period_ms_)) {
     {
       std::lock_guard<std::mutex> lock(mutex_);
+      // Check if work finished between previous check and now;
+      // if so, process result in next `update()` call.
+      if (work_finished_) return true;
       if (work_requested_ || working_) {
         ++consecutive_overruns_;
         if (consecutive_overruns_ % 10 == 0) {

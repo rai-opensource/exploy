@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Robotics and AI Institute LLC dba RAI Institute. All rights reserved.
 
 #include "exploy/worker.hpp"
+#include "exploy/logging_utils.hpp"
+#include "mock_logging_interface.hpp"
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -386,6 +388,65 @@ TEST_F(WorkerTest, AsyncWorker_Reset) {
   });
   EXPECT_TRUE(worker.update(2000000));
   waitOrFail(work_done2);
+}
+
+class AsyncWorkerOrderTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    previous_logger_ = getLogger();
+    EXPECT_CALL(logger_, log(LoggingInterface::Level::Warn,
+                             ::testing::HasSubstr("AsyncWorker: cycle overrun")))
+        .Times(::testing::AnyNumber());
+    setLogger(&logger_);
+  }
+
+  void TearDown() override { setLogger(previous_logger_); }
+
+  LoggingInterface* previous_logger_ = nullptr;
+  ::testing::StrictMock<MockLoggingInterface> logger_;
+};
+
+TEST_F(AsyncWorkerOrderTest, WritesFinishedWorkBeforeReadingNewWork) {
+  AsyncWorker worker(1000.0);
+  int reads = 0;
+  int writes = 0;
+  ASSERT_TRUE(worker.setCallbacks(
+      [&]() {
+        // If `AsyncWorker::update` doesn't preserve inference ordering, read and write counts will
+        // be different from one another; at the beginning of every read, we should have the latest
+        // written value.
+        EXPECT_EQ(reads, writes);
+
+        // If the above EXPECT_EQ failed, we found a synchronization bug; no need continue!
+        if (reads != writes) return false;
+        ++reads;
+
+        return true;
+      },
+      []() {
+        return true;
+      },
+      [&]() {
+        ++writes;
+        return true;
+      }));
+
+  // Run `AsyncWorker::update` continuously without sleeping to ensure reads and writes
+  // stay in sync with one another throughout the test. The simulated duration should
+  // be long enough to see `reads` and `writes` each incremented a few times to have a useful test.
+  auto simulated_time = std::chrono::milliseconds(0);
+  const auto end_time = simulated_time + std::chrono::seconds(1000);
+  while (simulated_time < end_time) {
+    ASSERT_TRUE(worker.update(
+        std::chrono::duration_cast<std::chrono::microseconds>(simulated_time).count()));
+    simulated_time += std::chrono::milliseconds(1);
+  }
+
+  // In the above simulated time, we should have read and written a few times.
+  // Otherwise, starved threads would pass this test without exercising the desired
+  // `AsyncWorker::update` synchronization!
+  EXPECT_GT(reads, 10);
+  EXPECT_GT(writes, 10);
 }
 
 }  // namespace
