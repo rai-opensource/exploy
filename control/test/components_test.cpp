@@ -232,30 +232,24 @@ TEST_F(OnnxComponentsTest, BodyAngularVelocityInput_ReadFailsWhenStateReturnsNul
   EXPECT_FALSE(body_input.read(runtime, state_mock_, command_mock_));
 }
 
-TEST_F(OnnxComponentsTest, StepCountInput_WithRealRuntime) {
+TEST_F(OnnxComponentsTest, StepCountOutput_WithRealRuntime) {
   // Arrange
-  StepCountInput step_input("ctx.step_count");
+  StepCountOutput step_output("ctx.step_count");
 
-  // Get initial buffer state
+  runtime.resetBuffers();
   auto buffer = runtime.inputBuffer<int32_t>("ctx.step_count");
   ASSERT_TRUE(buffer.has_value()) << "step_count input should exist in test model";
+  EXPECT_EQ(buffer.value()[0], 0);
 
-  int32_t initial_value = buffer.value()[0];
+  // Act & Assert
+  ASSERT_TRUE(step_output.write(runtime, state_mock_, command_mock_));
+  EXPECT_EQ(buffer.value()[0], 1);
 
-  // Act & Assert: First increment
-  ASSERT_TRUE(step_input.read(runtime, state_mock_, command_mock_));
-  ASSERT_TRUE(buffer.has_value());
-  EXPECT_EQ(buffer.value()[0], initial_value + 1) << "Step count should be incremented by 1";
+  ASSERT_TRUE(step_output.write(runtime, state_mock_, command_mock_));
+  EXPECT_EQ(buffer.value()[0], 2);
 
-  // Act & Assert: Second increment
-  ASSERT_TRUE(step_input.read(runtime, state_mock_, command_mock_));
-  ASSERT_TRUE(buffer.has_value());
-  EXPECT_EQ(buffer.value()[0], initial_value + 2) << "Step count should be incremented to 2";
-
-  // Act & Assert: Third increment
-  ASSERT_TRUE(step_input.read(runtime, state_mock_, command_mock_));
-  ASSERT_TRUE(buffer.has_value());
-  EXPECT_EQ(buffer.value()[0], initial_value + 3) << "Step count should be incremented to 3";
+  runtime.resetBuffers();
+  EXPECT_EQ(buffer.value()[0], 0);
 }
 
 // Integration test for MemoryOutput

@@ -513,11 +513,10 @@ TEST_F(OnnxControllerTest, DataCollectionOnPolicyStepsOnly) {
       .WillRepeatedly(Return(std::make_optional(kExtensibleData)));
   ExpectSetOutput();
 
-  // The test model sets ctx.step_mode to POLICY for step_count % 2 == 0. The step count is
-  // incremented before each evaluation (1, 2, 3, 4), so the policy step is the second and fourth
-  // update.
-  EXPECT_CALL(data_collection_mock_, collectData(100'000)).WillOnce(Return(true));
-  EXPECT_CALL(data_collection_mock_, collectData(300'000)).WillOnce(Return(true));
+  // The test model sets ctx.step_mode to POLICY for step_count % 2 == 0. The step count starts at
+  // 0 (0, 1, 2, 3), so the policy step is the first and third update.
+  EXPECT_CALL(data_collection_mock_, collectData(0)).WillOnce(Return(true));
+  EXPECT_CALL(data_collection_mock_, collectData(200'000)).WillOnce(Return(true));
 
   for (uint64_t time_us : {0, 100'000, 200'000, 300'000}) {
     ASSERT_TRUE(oc_.update(time_us));

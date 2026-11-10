@@ -562,12 +562,12 @@ bool StepCountMatcher::matches(const Match& maybe_match) {
   return false;
 }
 
-std::vector<std::unique_ptr<Input>> StepCountMatcher::createInputs() const {
-  std::vector<std::unique_ptr<Input>> inputs;
+std::vector<std::unique_ptr<Output>> StepCountMatcher::createOutputs() const {
+  std::vector<std::unique_ptr<Output>> outputs;
   for (const auto& [name, match] : found_matches_) {
-    inputs.push_back(std::make_unique<StepCountInput>(match.name));
+    outputs.push_back(std::make_unique<StepCountOutput>(match.name));
   }
-  return inputs;
+  return outputs;
 }
 // ---------------------------------------------------------------
 

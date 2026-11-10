@@ -730,27 +730,6 @@ class CommandFloatInput : public Input {
 };
 
 /**
- * @brief Input component that maintains and increments a step counter.
- *
- * Provides a monotonically increasing step count to the ONNX model for tracking
- * policy iterations. The counter is incremented on each read() call.
- */
-class StepCountInput : public Input {
- public:
-  /**
-   * @brief Construct a step count input component.
-   *
-   * @param key ONNX input tensor name (typically "ctx.step_count").
-   */
-  StepCountInput(const std::string& key);
-
-  bool read(OnnxRuntime& runtime, RobotStateInterface& state, CommandInterface& command) override;
-
- private:
-  std::string key_;  ///< ONNX input tensor name.
-};
-
-/**
  * @brief Output component that writes joint target positions, velocities, and efforts.
  *
  * Reads ONNX output buffers for joint targets and writes them to the robot control
@@ -826,6 +805,27 @@ class MemoryOutput : public Output {
 
  private:
   std::string key_;  ///< Base name for memory tensors.
+};
+
+/**
+ * @brief Output component that increments the step count input after each evaluation.
+ *
+ * Owns the step count input tensor. Since the counter is incremented after inference, the first
+ * evaluation after OnnxRuntime::resetBuffers() sees a step count of 0.
+ */
+class StepCountOutput : public Output {
+ public:
+  /**
+   * @brief Construct a step count output component.
+   *
+   * @param key ONNX input tensor name (typically "ctx.step_count").
+   */
+  StepCountOutput(const std::string& key);
+
+  bool write(OnnxRuntime& runtime, RobotStateInterface& state, CommandInterface& command) override;
+
+ private:
+  std::string key_;  ///< ONNX input tensor name.
 };
 
 }  // namespace exploy::control

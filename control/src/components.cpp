@@ -726,12 +726,12 @@ bool BodyAngularVelocityInput::read(OnnxRuntime& runtime, RobotStateInterface& s
   return true;
 }
 
-// Implementation of StepCountInput methods
-StepCountInput::StepCountInput(const std::string& key)
-    : Input("StepCountInput", {key}), key_(key) {}
+// Implementation of StepCountOutput methods
+StepCountOutput::StepCountOutput(const std::string& key)
+    : Output("StepCountOutput", {key}), key_(key) {}
 
-bool StepCountInput::read(OnnxRuntime& runtime, RobotStateInterface& /*state*/,
-                          CommandInterface& /*command*/) {
+bool StepCountOutput::write(OnnxRuntime& runtime, RobotStateInterface& /*state*/,
+                            CommandInterface& /*command*/) {
   auto maybe_step_count_buffer = runtime.inputBuffer<int32_t>(key_);
   if (!maybe_step_count_buffer.has_value()) return false;
   ++maybe_step_count_buffer.value()[0];

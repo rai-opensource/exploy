@@ -590,13 +590,13 @@ class MemoryMatcher : public GroupMatcher {
 /**
  * @brief Matcher for step count input tensors.
  *
- * Matches patterns for step counter tensors and creates StepCountInput components.
+ * Matches patterns for step counter tensors and creates StepCountOutput components.
  */
 class StepCountMatcher : public Matcher {
  public:
   StepCountMatcher();
   bool matches(const Match& maybe_match) override;
-  std::vector<std::unique_ptr<Input>> createInputs() const override;
+  std::vector<std::unique_ptr<Output>> createOutputs() const override;
 };
 // ---------------------------------------------------------------
 
