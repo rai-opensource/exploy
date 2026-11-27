@@ -9,7 +9,12 @@ import onnx
 import torch
 
 from exploy.exporter.core.exportable_environment import ExportableEnvironment
-from exploy.exporter.core.utils.onnx import construct_decimation_wrapper, find_dangling_inputs
+from exploy.exporter.core.utils.onnx import (
+    construct_decimation_wrapper,
+    construct_policy_model,
+    find_dangling_inputs,
+    is_no_op_graph,
+)
 from exploy.exporter.core.utils.paths import get_exploy_version, prepare_onnx_paths
 
 
@@ -238,15 +243,29 @@ class OnnxEnvironmentExporter(torch.nn.Module):
                 dynamo=False,
             )
 
-        wrapper_model = construct_decimation_wrapper(
-            model_a=onnx.load(str(export_paths.get_debug_path("default"))),
-            model_b=onnx.load(str(export_paths.get_debug_path("process_actions"))),
-            name_a="default",
-            name_b="process_actions",
-            decimation=self._env.decimation,
-            opset_version=self._opset_version,
-            ir_version=self._ir_version,
+        model_a = onnx.load(str(export_paths.get_debug_path("default")))
+        model_b = onnx.load(str(export_paths.get_debug_path("process_actions")))
+        memory_io_names = {
+            memory.output.name: memory.input.name
+            for memory in self._env.context_manager().get_memory_components()
+        }
+        policy_rate_only = is_no_op_graph(
+            model_b, memory_io_names=memory_io_names, ignored_outputs=("actions", "obs")
         )
+        if policy_rate_only:
+            wrapper_model = construct_policy_model(
+                model_a, ir_version=self._ir_version, extra_inputs=model_b.graph.input
+            )
+        else:
+            wrapper_model = construct_decimation_wrapper(
+                model_a=model_a,
+                model_b=model_b,
+                name_a="default",
+                name_b="process_actions",
+                decimation=self._env.decimation,
+                opset_version=self._opset_version,
+                ir_version=self._ir_version,
+            )
         onnx.save(wrapper_model, str(export_paths.main))
 
         # Inputs are wired into the graph by object identity: an input whose tensor is never read
@@ -279,7 +298,12 @@ class OnnxEnvironmentExporter(torch.nn.Module):
         meta.value = json.dumps(get_exploy_version())
 
         # Environment metadata.
-        for key, value in self._env.metadata().items():
+        env_metadata = self._env.metadata()
+        if policy_rate_only and "update_rate" in env_metadata:
+            env_metadata["update_rate"] = str(
+                float(env_metadata["update_rate"]) / self._env.decimation
+            )
+        for key, value in env_metadata.items():
             meta = onnx_model.metadata_props.add()
             meta.key = key
             meta.value = value

@@ -321,6 +321,9 @@ def evaluate_episode(
         # Skip if we have not run the session yet.
         if step_ctr == 0 or session_wrapper._results is None:
             return
+        # Models without decimation wrapper only run at the policy rate.
+        if "ctx.step_count" not in session_wrapper.input_names:
+            return
         onnx_inputs = context_manager.get_inputs(to_numpy=True)
 
         # We always use the previous ONNX memory outputs as inputs to the next ONNX inference.

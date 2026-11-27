@@ -368,7 +368,7 @@ onnxruntime-cpp = ">=1.24.2"
 # Keep this in sync with pyproject.toml.
 [feature.exploy-python-runtime.dependencies]
 numpy = "<2"
-onnx = "*"
+onnx = ">=1.20"
 onnxruntime = "*"
 onnxscript = "*"
 pytorch = "*"
@@ -454,7 +454,6 @@ psutil = "==5.9.8"
 pytorch = { version = "==2.7.0", build = "*cuda*" }
 python = "3.11.*"
 pyyaml = "==6.0.2"
-rsl-rl-lib = "<4"
 sympy = "==1.13.3"
 torchvision = "==0.22.0"
 typing-extensions = "==4.12.2"
@@ -463,3 +462,5 @@ libglu = "*"
 
 [feature.isaaclab-232.pypi-dependencies]
 isaacsim = { extras = ["all"], version = "==5.1.0.0" }
+# From PyPI, since conda onnx>=1.20 conflicts with the libprotobuf pinned by pytorch 2.7.0.
+rsl-rl-lib = "<4"

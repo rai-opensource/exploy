@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Robotics and AI Institute LLC dba RAI Institute. All rights reserved.
 
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from enum import IntEnum
 
 import onnx
@@ -37,6 +37,101 @@ def find_dangling_inputs(
     """
     graph_input_names = {graph_input.name for graph_input in model.graph.input}
     return [name for name in registered_input_names if name not in graph_input_names]
+
+
+def is_no_op_graph(
+    model: onnx.ModelProto,
+    memory_io_names: Mapping[str, str],
+    ignored_outputs: Collection[str] = (),
+) -> bool:
+    """Check whether a model only re-emits state that is held in memory.
+
+    This holds if all nodes are deterministic, every memory output is passed through unchanged
+    from its memory input, and all other outputs depend only on memory inputs and constants.
+    Evaluating such a model again with the memory fed back from a previous evaluation of a model
+    that ends with the same computation reproduces that evaluation's outputs, i.e. the evaluation
+    has no effect.
+
+    Args:
+        model: The ONNX model to check.
+        memory_io_names: Maps each memory output name to its memory input name.
+        ignored_outputs: Output names excluded from the check.
+
+    Returns:
+        True if the model is a no-op, False otherwise.
+    """
+    graph = model.graph
+    # Also rejects ops with subgraphs, whose outer-scope reads the dependency walk below misses.
+    opsets = {opset.domain: opset.version for opset in model.opset_import}
+    for node in graph.node:
+        try:
+            schema = onnx.defs.get_schema(node.op_type, opsets[node.domain], node.domain)
+        except (KeyError, onnx.defs.SchemaError):
+            return False
+        if schema.node_determinism != onnx.defs.OpSchema.NodeDeterminism.Deterministic:
+            return False
+
+    producers = {out: node for node in graph.node for out in node.output}
+    output_names = [o.name for o in graph.output if o.name not in ignored_outputs]
+
+    for name in output_names:
+        if name not in memory_io_names:
+            continue
+        source = name
+        while source in producers and producers[source].op_type == "Identity":
+            source = producers[source].input[0]
+        if source != memory_io_names[name]:
+            return False
+
+    stack, visited = output_names, set()
+    while stack:
+        name = stack.pop()
+        if name not in visited:
+            visited.add(name)
+            stack.extend(producers[name].input if name in producers else ())
+
+    reached_inputs = visited & {i.name for i in graph.input}
+    return reached_inputs <= set(memory_io_names.values())
+
+
+def construct_policy_model(
+    model: onnx.ModelProto,
+    ir_version: int,
+    extra_inputs: Sequence[onnx.ValueInfoProto] = (),
+) -> onnx.ModelProto:
+    """Add a constant ``ctx.step_mode`` output stating ``StepMode.POLICY`` to a model.
+
+    Used instead of ``construct_decimation_wrapper`` when the model runs at policy rate.
+
+    Args:
+        model: The ONNX policy model. Modified in place.
+        ir_version: ONNX IR version to use.
+        extra_inputs: Inputs to add to the model if missing, e.g. memory inputs that the policy
+            overwrites without reading but whose memory outputs the controller feeds back.
+
+    Returns:
+        The modified model.
+    """
+    input_names = {i.name for i in model.graph.input}
+    for extra_input in extra_inputs:
+        if extra_input.name not in input_names:
+            model.graph.input.add().CopyFrom(extra_input)
+    model.graph.node.append(
+        onnx.helper.make_node(
+            "Constant",
+            inputs=[],
+            outputs=[STEP_MODE_NAME],
+            value=onnx.helper.make_tensor(
+                "step_mode_policy", onnx.TensorProto.INT32, (), [StepMode.POLICY]
+            ),
+        )
+    )
+    model.graph.output.append(
+        onnx.helper.make_tensor_value_info(STEP_MODE_NAME, onnx.TensorProto.INT32, [])
+    )
+    model.ir_version = ir_version
+    onnx.checker.check_model(model)
+    return model
 
 
 def _copy_value_info(value_info: onnx.ValueInfoProto) -> onnx.ValueInfoProto:

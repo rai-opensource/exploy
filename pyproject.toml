@@ -51,7 +51,7 @@ keywords = [
 dependencies = [
     # Dependencies of the `exploy.core` subpackage.
     "numpy",
-    "onnx",
+    "onnx>=1.20",
     "onnxruntime",
     "onnxscript",
     "torch",

@@ -439,6 +439,11 @@ for action post-processing and command application that occurs at every simulati
 separation preserves the original control timing (policy step vs. simulation sub-step) in the
 exported model.
 
+If the **ProcessActions** path has no effect between policy steps, i.e. its outputs depend only on
+memory inputs and constants and it passes all memory through unchanged, only the **Default** path
+is exported. The resulting model has no `If` node and its `update_rate` metadata is divided by the
+decimation, so it runs at the policy rate.
+
 Additionally, Exploy will produce debug computational graphs. These are only to be used for
 debugging and visual inspection.
 

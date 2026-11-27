@@ -17,6 +17,7 @@ import pathlib
 import tempfile
 from collections.abc import Callable
 
+import onnx
 import torch
 
 from exploy.exporter.core.actor import ExportableActor, add_actor_memory
@@ -157,6 +158,23 @@ class Environment:
         return obs, done
 
 
+class EnvironmentWithStatefulApplyActions(Environment):
+    """An environment whose applied actions depend on state that changes at every sub-step, so
+    the exported model must keep running action processing at the simulation rate."""
+
+    def apply_actions(self):
+        self._output[:] = self._processed_action + self.data_source.bar
+
+
+class EnvironmentWithReassignedProcessedActions(Environment):
+    """An environment that replaces its processed actions instead of writing into them, like
+    IsaacLab's ``JointAction``, so the policy graph never reads the processed actions memory."""
+
+    def process_actions(self, actions: torch.Tensor):
+        self._actions[:] = actions
+        self._processed_action = 3 * actions
+
+
 class EnvironmentWithTorchModule(Environment):
     """A simple environment that uses a torch Module to compute observations. The module is added
     to the export context, so it should be included in the exported ONNX graph.
@@ -284,6 +302,7 @@ class ExportableEnv(ExportableEnvironment):
         return {
             "env_name": "Env",
             "version": "1.0",
+            "update_rate": "200.0",
         }
 
     @property
@@ -392,6 +411,7 @@ def export_and_evaluate_env(
     num_eval_episodes: int,
     max_eval_steps_per_episode: int,
     verbose: bool = False,
+    expect_decimation_wrapper: bool = False,
 ) -> bool:
     """Helper function to export an environment and evaluate it using the exported ONNX graph."""
     exp_env.context_manager().add_components(
@@ -448,6 +468,17 @@ def export_and_evaluate_env(
             filename=onnx_file_name,
             verbose=verbose,
         )
+
+        model = onnx.load(str(onnx_path / onnx_file_name))
+        has_if_node = any(node.op_type == "If" for node in model.graph.node)
+        assert has_if_node == expect_decimation_wrapper
+        update_rate = {prop.key: prop.value for prop in model.metadata_props}["update_rate"]
+        expected_update_rate = 200.0 if expect_decimation_wrapper else 200.0 / exp_env.decimation
+        assert float(update_rate) == expected_update_rate
+        # The controller feeds every memory output back to its input, so both must exist.
+        graph_input_names = {graph_input.name for graph_input in model.graph.input}
+        for memory in exp_env.context_manager().get_memory_components():
+            assert memory.input.name in graph_input_names
 
         # Make a session wrapper.
         session_wrapper = SessionWrapper(
@@ -617,6 +648,39 @@ class TestExportableEnvironment:
             exp_env=exp_env,
             actor=actor,
             onnx_file_name="test_export_env.onnx",
+            num_eval_episodes=2,
+            max_eval_steps_per_episode=20,
+        )
+        assert export_ok, "ONNX export validation failed"
+
+    def test_env_with_stateful_apply_actions(self):
+        """Test exporting an environment whose action processing must run at every sub-step."""
+        data_source = DataSource()
+        env = EnvironmentWithStatefulApplyActions(data_source=data_source)
+        exp_env = ExportableEnv(env=env)
+        actor = Actor(num_obs=env.num_obs, num_act=env.num_act).eval()
+
+        export_ok = export_and_evaluate_env(
+            exp_env=exp_env,
+            actor=actor,
+            onnx_file_name="test_export_env_stateful_apply_actions.onnx",
+            num_eval_episodes=2,
+            max_eval_steps_per_episode=20,
+            expect_decimation_wrapper=True,
+        )
+        assert export_ok, "ONNX export validation failed"
+
+    def test_env_with_reassigned_processed_actions(self):
+        """Test exporting an environment whose policy graph does not read all memory inputs."""
+        data_source = DataSource()
+        env = EnvironmentWithReassignedProcessedActions(data_source=data_source)
+        exp_env = ExportableEnv(env=env)
+        actor = Actor(num_obs=env.num_obs, num_act=env.num_act).eval()
+
+        export_ok = export_and_evaluate_env(
+            exp_env=exp_env,
+            actor=actor,
+            onnx_file_name="test_export_env_reassigned_processed_actions.onnx",
             num_eval_episodes=2,
             max_eval_steps_per_episode=20,
         )

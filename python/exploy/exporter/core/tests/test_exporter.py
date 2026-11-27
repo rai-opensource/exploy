@@ -170,3 +170,135 @@ class TestConstructDecimationWrapper:
             is_policy_step = step_count % 2 == 0
             assert step_mode == (StepMode.POLICY if is_policy_step else StepMode.PROCESS_ACTIONS)
             assert y[0] == (1.0 if is_policy_step else -1.0)
+
+
+class TestIsNoOpGraph:
+    MEMORY_IO_NAMES = {"memory.m.out": "memory.m.in"}
+
+    @staticmethod
+    def _make_model(nodes, input_names: list[str], output_names: list[str]):
+        """Build a minimal ONNX model with float inputs and outputs of shape [1]."""
+        import onnx
+
+        def value_info(name):
+            return onnx.helper.make_tensor_value_info(name, onnx.TensorProto.FLOAT, [1])
+
+        graph = onnx.helper.make_graph(
+            nodes,
+            "graph",
+            [value_info(name) for name in input_names],
+            [value_info(name) for name in output_names],
+            initializer=[onnx.helper.make_tensor("two", onnx.TensorProto.FLOAT, [1], [2.0])],
+        )
+        return onnx.helper.make_model(graph)
+
+    def test_outputs_depending_only_on_passed_through_memory(self):
+        import onnx
+
+        from exploy.exporter.core.utils.onnx import is_no_op_graph
+
+        model = self._make_model(
+            [
+                onnx.helper.make_node("Identity", ["memory.m.in"], ["m_copy"]),
+                onnx.helper.make_node("Identity", ["m_copy"], ["memory.m.out"]),
+                onnx.helper.make_node("Add", ["memory.m.in", "two"], ["out"]),
+                onnx.helper.make_node("Identity", ["x"], ["actions"]),
+            ],
+            input_names=["memory.m.in", "x"],
+            output_names=["memory.m.out", "out", "actions"],
+        )
+
+        assert is_no_op_graph(model, self.MEMORY_IO_NAMES, ignored_outputs=("actions",))
+        assert not is_no_op_graph(model, self.MEMORY_IO_NAMES)
+
+    def test_output_depending_on_non_memory_input(self):
+        import onnx
+
+        from exploy.exporter.core.utils.onnx import is_no_op_graph
+
+        model = self._make_model(
+            [
+                onnx.helper.make_node("Identity", ["memory.m.in"], ["memory.m.out"]),
+                onnx.helper.make_node("Add", ["memory.m.in", "x"], ["out"]),
+            ],
+            input_names=["memory.m.in", "x"],
+            output_names=["memory.m.out", "out"],
+        )
+
+        assert not is_no_op_graph(model, self.MEMORY_IO_NAMES)
+
+    def test_modified_memory(self):
+        import onnx
+
+        from exploy.exporter.core.utils.onnx import is_no_op_graph
+
+        model = self._make_model(
+            [onnx.helper.make_node("Add", ["memory.m.in", "two"], ["memory.m.out"])],
+            input_names=["memory.m.in"],
+            output_names=["memory.m.out"],
+        )
+
+        assert not is_no_op_graph(model, self.MEMORY_IO_NAMES)
+
+    def test_subgraph_and_random_nodes(self):
+        import onnx
+
+        from exploy.exporter.core.utils.onnx import is_no_op_graph
+
+        branch = onnx.helper.make_graph(
+            [onnx.helper.make_node("Identity", ["memory.m.in"], ["branch_out"])],
+            "branch",
+            [],
+            [onnx.helper.make_tensor_value_info("branch_out", onnx.TensorProto.FLOAT, [1])],
+        )
+        with_subgraph = self._make_model(
+            [
+                onnx.helper.make_node("Identity", ["memory.m.in"], ["memory.m.out"]),
+                onnx.helper.make_node("Constant", [], ["cond"], value_int=1),
+                onnx.helper.make_node(
+                    "If", ["cond"], ["out"], then_branch=branch, else_branch=branch
+                ),
+            ],
+            input_names=["memory.m.in"],
+            output_names=["memory.m.out", "out"],
+        )
+        with_random = self._make_model(
+            [
+                onnx.helper.make_node("Identity", ["memory.m.in"], ["memory.m.out"]),
+                onnx.helper.make_node("RandomNormalLike", ["memory.m.in"], ["out"]),
+            ],
+            input_names=["memory.m.in"],
+            output_names=["memory.m.out", "out"],
+        )
+
+        assert not is_no_op_graph(with_subgraph, self.MEMORY_IO_NAMES)
+        assert not is_no_op_graph(with_random, self.MEMORY_IO_NAMES)
+
+
+class TestConstructPolicyModel:
+    def test_step_mode_output_is_policy(self):
+        import numpy as np
+        import onnx
+        import onnxruntime as ort
+
+        from exploy.exporter.core.utils.onnx import (
+            STEP_MODE_NAME,
+            StepMode,
+            construct_policy_model,
+        )
+
+        x = onnx.helper.make_tensor_value_info("x", onnx.TensorProto.FLOAT, [1])
+        y = onnx.helper.make_tensor_value_info("y", onnx.TensorProto.FLOAT, [1])
+        node = onnx.helper.make_node("Neg", ["x"], ["y"])
+        model = onnx.helper.make_model(
+            onnx.helper.make_graph([node], "policy", [x], [y]),
+            opset_imports=[onnx.helper.make_operatorsetid("", 17)],
+        )
+
+        model = construct_policy_model(model, ir_version=8)
+        session = ort.InferenceSession(model.SerializeToString())
+        y, step_mode = session.run(["y", STEP_MODE_NAME], {"x": np.ones(1, np.float32)})
+
+        assert model.ir_version == 8
+        assert step_mode == StepMode.POLICY
+        assert y[0] == -1.0

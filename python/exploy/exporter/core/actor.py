@@ -86,7 +86,10 @@ def add_actor_memory(
             _i_hs: int = i_hs,
             _get_cb: Callable = get_hidden_states_func,
         ):
-            _get_cb()[_i_hs][:] = value
+            hidden_state = _get_cb()[_i_hs]
+            # Only copy if the tensors differ, a self-copy traces to a redundant ScatterND.
+            if hidden_state is not value:
+                hidden_state[:] = value
 
         component_name = f"actor_hidden_state_{i_hs}"
         memory_comp = Memory(

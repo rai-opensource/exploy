@@ -23,8 +23,8 @@ inline constexpr std::string_view kObsName = "obs";
 /**
  * @brief Name of the int32 model output stating which branch of the model was executed.
  *
- * Written by the exporter's decimation wrapper and consumed by the controller itself, so it is not
- * matched to any component. Its values are given by StepMode.
+ * Written by the exporter and consumed by the controller itself, so it is not matched to any
+ * component. Its values are given by StepMode.
  */
 inline constexpr std::string_view kStepModeName = "ctx.step_mode";
 

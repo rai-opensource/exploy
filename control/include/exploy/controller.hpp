@@ -33,7 +33,8 @@ enum class WorkerMode {
  *
  * Exported models wrap the policy in an ONNX `If` node: the full policy runs when
  * `step_count % decimation == 0`, all other updates only run action processing. The model states
- * the executed branch in its `ctx.step_mode` output.
+ * the executed branch in its `ctx.step_mode` output. If action processing has no effect between
+ * policy steps, the model runs at the policy rate without `If` node and always states `POLICY`.
  */
 enum class DataCollectionMode {
   DISABLED = 0,      ///< Do not collect data.
