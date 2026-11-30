@@ -326,6 +326,33 @@ options.cuda.cudnn_conv_algo_search = OrtCudnnConvAlgoSearchHeuristic;  // faste
 
 If the CUDA provider cannot be enabled, `initialize()` logs a warning and falls back to CPU.
 
+With `ExecutionProvider::TensorRT`, TensorRT runs on `cuda.device_id` and the CUDA provider is
+registered as a fallback for nodes TensorRT does not support. The nested `tensorrt` struct exposes
+the most common TensorRT settings:
+
+```cpp
+options.provider = exploy::control::OnnxRuntimeOptions::ExecutionProvider::TensorRT;
+options.tensorrt.fp16_enable = true;
+options.tensorrt.engine_cache_enable = true;  // avoid rebuilding the engine on every start
+options.tensorrt.engine_cache_path = "/tmp/trt_engines";
+```
+
+| Option | Default | Notes |
+|--------|---------|-------|
+| `tensorrt.max_workspace_size` | `1 GiB` | Workspace TensorRT may use while building engines. |
+| `tensorrt.fp16_enable` | `false` | FP16 kernels, faster on most GPUs at reduced precision. |
+| `tensorrt.builder_optimization_level` | `3` | Range `[0, 5]`; lower levels build faster but may produce slower engines. |
+| `tensorrt.engine_cache_enable` | `false` | Serialize engines to disk. Delete stale caches after changing the model, ONNX Runtime or TensorRT version. |
+| `tensorrt.engine_cache_path` | `""` | Engine cache directory, empty uses the working directory. |
+| `tensorrt.timing_cache_enable` | `false` | Reuse kernel timings to speed up engine builds. |
+| `tensorrt.timing_cache_path` | `""` | Timing cache directory, empty uses the working directory. |
+| `tensorrt.cuda_graph_enable` | `false` | Capture a CUDA graph to reduce launch overhead for models with many small layers. |
+| `tensorrt.op_types_to_exclude` | `"If"` | Comma-separated op types kept off TensorRT. `If` runs on CUDA so TensorRT does not parse the decimation wrapper's branches as a whole. |
+
+The first session creation with TensorRT builds the engine and can take a long time; enable the
+engine cache for deployments. If the TensorRT provider cannot be enabled, `initialize()` falls back
+to CUDA and then to CPU.
+
 The best configuration is model and hardware dependent, so measure on the target
 platform rather than assuming a global setting.
 

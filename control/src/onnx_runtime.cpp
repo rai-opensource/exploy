@@ -114,6 +114,10 @@ void appendTensorData(TensorDataType& tensor_data, std::unique_ptr<Ort::Session>
   }
 }
 
+const char* flag(bool value) {
+  return value ? "1" : "0";
+}
+
 OrtCUDAProviderOptions createCudaProviderOptions(const OnnxRuntimeOptions::CudaOptions& options) {
   // Value-initialized so fields that this struct does not expose keep their ONNX Runtime defaults.
   OrtCUDAProviderOptions cuda_options{};
@@ -125,6 +129,28 @@ OrtCUDAProviderOptions createCudaProviderOptions(const OnnxRuntimeOptions::CudaO
   return cuda_options;
 }
 
+Ort::TensorRTProviderOptions createTensorRtProviderOptions(const OnnxRuntimeOptions& options) {
+  const auto& trt = options.tensorrt;
+  std::unordered_map<std::string, std::string> provider_options{
+      {"device_id", std::to_string(options.cuda.device_id)},
+      {"trt_max_workspace_size", std::to_string(trt.max_workspace_size)},
+      {"trt_fp16_enable", flag(trt.fp16_enable)},
+      {"trt_builder_optimization_level", std::to_string(trt.builder_optimization_level)},
+      {"trt_engine_cache_enable", flag(trt.engine_cache_enable)},
+      {"trt_timing_cache_enable", flag(trt.timing_cache_enable)},
+      {"trt_cuda_graph_enable", flag(trt.cuda_graph_enable)},
+      {"trt_op_types_to_exclude", trt.op_types_to_exclude},
+  };
+  if (not trt.engine_cache_path.empty())
+    provider_options["trt_engine_cache_path"] = trt.engine_cache_path;
+  if (not trt.timing_cache_path.empty())
+    provider_options["trt_timing_cache_path"] = trt.timing_cache_path;
+
+  Ort::TensorRTProviderOptions trt_options;
+  trt_options.Update(provider_options);
+  return trt_options;
+}
+
 Ort::SessionOptions createSessionOptions(const OnnxRuntimeOptions& options) {
   Ort::SessionOptions session_options;
   session_options.SetIntraOpNumThreads(options.intra_op_num_threads);
@@ -133,14 +159,18 @@ Ort::SessionOptions createSessionOptions(const OnnxRuntimeOptions& options) {
   session_options.SetGraphOptimizationLevel(options.graph_optimization_level);
   if (not options.enable_mem_pattern) session_options.DisableMemPattern();
   session_options.AddConfigEntry(kOrtSessionOptionsConfigSetDenormalAsZero,
-                                 options.denormal_as_zero ? "1" : "0");
+                                 flag(options.denormal_as_zero));
   session_options.AddConfigEntry(kOrtSessionOptionsConfigAllowIntraOpSpinning,
-                                 options.allow_spinning ? "1" : "0");
+                                 flag(options.allow_spinning));
   session_options.AddConfigEntry(kOrtSessionOptionsConfigAllowInterOpSpinning,
-                                 options.allow_spinning ? "1" : "0");
+                                 flag(options.allow_spinning));
   if (options.profiling_path.has_value())
     session_options.EnableProfiling(options.profiling_path.value().c_str());
-  if (options.provider == OnnxRuntimeOptions::ExecutionProvider::CUDA)
+  // Registration order sets priority, so TensorRT must be appended before CUDA.
+  if (options.provider == OnnxRuntimeOptions::ExecutionProvider::TensorRT)
+    session_options.AppendExecutionProvider_TensorRT_V2(*createTensorRtProviderOptions(options));
+  if (options.provider == OnnxRuntimeOptions::ExecutionProvider::CUDA or
+      options.provider == OnnxRuntimeOptions::ExecutionProvider::TensorRT)
     session_options.AppendExecutionProvider_CUDA(createCudaProviderOptions(options.cuda));
   return session_options;
 }
@@ -159,14 +189,17 @@ bool OnnxRuntime::initialize(const std::string& model_path, const OnnxRuntimeOpt
     session_ =
         std::make_unique<Ort::Session>(*env_, model_path.c_str(), createSessionOptions(options));
   } catch (const Ort::Exception& e) {
-    if (options.provider != OnnxRuntimeOptions::ExecutionProvider::CUDA) {
+    if (options.provider == OnnxRuntimeOptions::ExecutionProvider::CPU) {
       LOG_STREAM(ERROR, "Failed to create ONNX Runtime session: " << e.what());
       return false;
     }
-    LOG_STREAM(
-        WARN, "Failed to enable CUDA execution provider: " << e.what() << ". Falling back to CPU.");
+    const bool is_tensorrt = options.provider == OnnxRuntimeOptions::ExecutionProvider::TensorRT;
+    LOG_STREAM(WARN, "Failed to enable "
+                         << (is_tensorrt ? "TensorRT" : "CUDA") << " execution provider: "
+                         << e.what() << ". Falling back to " << (is_tensorrt ? "CUDA." : "CPU."));
     OnnxRuntimeOptions fallback_options = options;
-    fallback_options.provider = OnnxRuntimeOptions::ExecutionProvider::CPU;
+    fallback_options.provider = is_tensorrt ? OnnxRuntimeOptions::ExecutionProvider::CUDA
+                                            : OnnxRuntimeOptions::ExecutionProvider::CPU;
     return initialize(model_path, fallback_options);
   }
 

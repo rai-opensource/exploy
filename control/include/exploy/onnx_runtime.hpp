@@ -47,6 +47,7 @@ struct OnnxRuntimeOptions {
   enum class ExecutionProvider {
     CPU,
     CUDA,
+    TensorRT,
   };
 
   /// Options forwarded to the CUDA execution provider, ignored for other providers.
@@ -61,6 +62,29 @@ struct OnnxRuntimeOptions {
     int arena_extend_strategy = 0;
     // Upper bound for the GPU memory arena in bytes.
     size_t gpu_mem_limit = SIZE_MAX;
+  };
+
+  /// Options forwarded to the TensorRT execution provider, ignored for other providers.
+  /// TensorRT runs on `cuda.device_id`, nodes it cannot handle fall back to the CUDA provider.
+  struct TensorRtOptions {
+    // Maximum workspace size in bytes TensorRT may use when building engines.
+    size_t max_workspace_size = size_t{1} << 30;
+    // Allow FP16 kernels, faster on most GPUs at reduced precision.
+    bool fp16_enable = false;
+    // Builder optimization level in [0, 5], lower builds faster but may yield slower engines.
+    int builder_optimization_level = 3;
+    // Serialize built engines to disk to skip the engine build on later runs.
+    bool engine_cache_enable = false;
+    // Directory for cached engines, empty uses the working directory.
+    std::string engine_cache_path;
+    // Reuse kernel timings across engine builds on GPUs with the same compute capability.
+    bool timing_cache_enable = false;
+    // Directory for the timing cache, empty uses the working directory.
+    std::string timing_cache_path;
+    // Capture a CUDA graph to reduce kernel launch overhead for models with many small layers.
+    bool cuda_graph_enable = false;
+    // Comma-separated op types kept off TensorRT, `If` avoids parsing the decimation wrapper.
+    std::string op_types_to_exclude = "If";
   };
 
   // Execution provider to use (default: CPU).
@@ -83,6 +107,8 @@ struct OnnxRuntimeOptions {
   bool allow_spinning = true;
   // Configuration of the CUDA execution provider.
   CudaOptions cuda = {};
+  // Configuration of the TensorRT execution provider.
+  TensorRtOptions tensorrt = {};
 };
 
 /**

@@ -52,6 +52,19 @@ TEST_F(OnnxRuntimeTest, InitializeWithCuda) {
   ASSERT_TRUE(runtime.evaluate());
 }
 
+// Like CUDA, TensorRT is not available in CI, so this exercises the TensorRT -> CUDA -> CPU
+// fallback.
+TEST_F(OnnxRuntimeTest, InitializeWithTensorRT) {
+  OnnxRuntime runtime;
+  OnnxRuntimeOptions options{};
+  options.provider = OnnxRuntimeOptions::ExecutionProvider::TensorRT;
+  options.tensorrt.fp16_enable = true;
+  options.tensorrt.engine_cache_enable = true;
+  options.tensorrt.engine_cache_path = "/tmp/exploy_trt_cache";
+  ASSERT_TRUE(runtime.initialize(simple_model_path_, options));
+  ASSERT_TRUE(runtime.evaluate());
+}
+
 TEST_F(OnnxRuntimeTest, InitializeWithNonDefaultSessionOptions) {
   OnnxRuntime runtime;
   OnnxRuntimeOptions options{};
